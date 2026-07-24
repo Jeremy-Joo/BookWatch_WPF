@@ -9,6 +9,8 @@ public class Book
     public string PubDate { get; set; } = "";       // 표시용 "2023년 06월"
     public DateTime? PubOn { get; set; }             // 필터용
     public string Price { get; set; } = "";
+    public bool HasEbook { get; set; }
+    public string EbookMark => HasEbook ? "📱 있음" : "종이책";
     public string Url => $"https://www.yes24.com/product/goods/{GoodsId}";
 }
 

@@ -53,6 +53,8 @@ public class Yes24Client
                 PubDate = date,
                 PubOn = ParseDate(date),
                 Price = Match(u, @"info_row info_price"".*?yes_b"">([\d,]+)", RegexOptions.Singleline),
+                // 검색 결과에 eBook 판형 링크가 있으면 전자책 존재 (상세 조회 불필요)
+                HasEbook = Regex.IsMatch(u, @"/product/goods/\d+""[^>]*>\s*(?:<[^>]+>\s*)*eBook"),
             });
         }
         return books;

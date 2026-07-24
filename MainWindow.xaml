@@ -51,6 +51,7 @@
                     <DataGridTextColumn Header="출판사" Binding="{Binding Publisher}" Width="*"/>
                     <DataGridTextColumn Header="출판일" Binding="{Binding PubDate}" Width="90"/>
                     <DataGridTextColumn Header="가격" Binding="{Binding Price}" Width="70"/>
+                    <DataGridTextColumn Header="전자책" Binding="{Binding EbookMark}" Width="70"/>
                 </DataGrid.Columns>
             </DataGrid>
 
