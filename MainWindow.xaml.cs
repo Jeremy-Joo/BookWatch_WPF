@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -9,12 +8,26 @@ namespace BookWatch;
 public partial class MainWindow : Window
 {
     private readonly Yes24Client _client = new();
-    private List<Book> _all = new();
+    private readonly AppState _state = AppState.Load();
+
+    private List<Book> _searchAll = new();   // 탭별 원본(필터 전) 목록
+    private List<Book> _newAll = new();
+    private List<Book> _watchAll = new();
+    private Book? _current;                    // 상세/브라우저 대상
 
     public MainWindow()
     {
         InitializeComponent();
+
+        // 신간 탭 분류 체크박스 동적 생성
+        foreach (var c in Categories.All)
+            CategoryPanel.Children.Add(new CheckBox { Content = c.Name, Tag = c.Code });
+
+        WatchList.ItemsSource = _state.Keywords;
+        RefreshWatchList();
     }
+
+    // ══════════ 탭 1: 검색 ══════════
 
     private void Keyword_KeyDown(object sender, KeyEventArgs e)
     {
@@ -27,26 +40,29 @@ public partial class MainWindow : Window
         if (kw.Length == 0) return;
 
         var size = int.Parse(((ComboBoxItem)SizeCombo.SelectedItem).Content.ToString()!);
-        StatusText.Text = "검색 중…";
-        Grid.ItemsSource = null;
+        SearchStatus.Text = "검색 중…";
+        SearchGrid.ItemsSource = null;
         try
         {
-            _all = await _client.SearchAsync(kw, size);
+            _searchAll = await _client.SearchAsync(kw, size);
         }
         catch (Exception ex)
         {
-            StatusText.Text = "검색 실패: " + ex.Message;
+            SearchStatus.Text = "검색 실패: " + ex.Message;
             return;
         }
-        ApplyFilter();
+        ApplySearchFilter();
     }
 
-    private void ApplyFilter()
+    private void SearchFilter_Changed(object sender, RoutedEventArgs e) => ApplySearchFilter();
+
+    private void ApplySearchFilter()
     {
         var from = ParseMonth(FromBox.Text, false);
         var to = ParseMonth(ToBox.Text, true);
-        var view = _all.Where(b =>
+        var view = _searchAll.Where(b =>
         {
+            if (SearchEbookOnly.IsChecked == true && !b.HasEbook) return false;
             if (from == null && to == null) return true;
             if (b.PubOn == null) return false;                 // 기간 지정 시 날짜 없는 책 제외
             if (from != null && b.PubOn < from) return false;
@@ -54,26 +70,147 @@ public partial class MainWindow : Window
             return true;
         }).OrderByDescending(b => b.PubOn ?? DateTime.MinValue).ToList();
 
-        Grid.ItemsSource = view;
-        StatusText.Text = $"{view.Count}권 (전체 {_all.Count}권 중)";
+        SearchGrid.ItemsSource = view;
+        SearchStatus.Text = $"{view.Count}권 (전체 {_searchAll.Count}권 중)";
     }
 
-    // "2025-01" / "2025.1" / "202501" → 시작일 또는 말일
-    private static DateTime? ParseMonth(string s, bool endOfMonth)
+    // ══════════ 탭 2: 신간 (카테고리) ══════════
+
+    private async void LoadNew_Click(object sender, RoutedEventArgs e)
     {
-        s = s.Trim();
-        if (s.Length == 0) return null;
-        var digits = new string(s.Where(char.IsDigit).ToArray());
-        if (digits.Length < 4) return null;
-        var year = int.Parse(digits[..4]);
-        var month = digits.Length >= 6 ? int.Parse(digits.Substring(4, 2)) : (endOfMonth ? 12 : 1);
-        month = Math.Clamp(month, 1, 12);
-        return endOfMonth ? new DateTime(year, month, DateTime.DaysInMonth(year, month)) : new DateTime(year, month, 1);
+        var picked = CategoryPanel.Children.OfType<CheckBox>()
+            .Where(cb => cb.IsChecked == true)
+            .Select(cb => new Category((string)cb.Tag, (string)cb.Content))
+            .ToList();
+        if (picked.Count == 0) { NewStatus.Text = "분류를 하나 이상 선택하세요."; return; }
+
+        NewStatus.Text = "신간 불러오는 중…";
+        NewGrid.ItemsSource = null;
+        try
+        {
+            var tasks = picked.Select(async c =>
+            {
+                var books = await _client.NewByCategoryAsync(c.Code);
+                foreach (var b in books) b.Category = c.Name;
+                return books;
+            });
+            _newAll = (await Task.WhenAll(tasks))
+                .SelectMany(x => x)
+                .GroupBy(b => b.GoodsId).Select(g => g.First())   // 카테고리 간 중복 제거
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            NewStatus.Text = "불러오기 실패: " + ex.Message;
+            return;
+        }
+        ApplyNewFilter();
     }
+
+    private void NewFilter_Changed(object sender, RoutedEventArgs e) => ApplyNewFilter();
+
+    private void ApplyNewFilter()
+    {
+        var newCount = _state.MarkNew(_newAll);
+        var view = _newAll
+            .Where(b => NewEbookOnly.IsChecked != true || b.HasEbook)
+            .OrderByDescending(b => b.IsNew)                       // NEW 먼저
+            .ThenByDescending(b => b.PubOn ?? DateTime.MinValue)
+            .ToList();
+
+        NewGrid.ItemsSource = view;
+        NewStatus.Text = $"{view.Count}권 · 🆕 새 책 {newCount}권";
+    }
+
+    private void MarkSeenNew_Click(object sender, RoutedEventArgs e)
+    {
+        _state.MarkSeen(_newAll);   // 본 집합에 추가 + 저장
+        ApplyNewFilter();           // NEW 재판정(모두 해제) + 표시 갱신
+    }
+
+    // ══════════ 탭 3: 관심 키워드 ══════════
+
+    private void WatchInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) AddWatch_Click(sender, e);
+    }
+
+    private void AddWatch_Click(object sender, RoutedEventArgs e)
+    {
+        var kw = WatchInput.Text.Trim();
+        if (kw.Length == 0) return;
+        if (!_state.Keywords.Contains(kw))
+        {
+            _state.Keywords.Add(kw);
+            _state.Save();
+            RefreshWatchList();
+        }
+        WatchInput.Clear();
+    }
+
+    private void RemoveWatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (WatchList.SelectedItem is string kw)
+        {
+            _state.Keywords.Remove(kw);
+            _state.Save();
+            RefreshWatchList();
+        }
+    }
+
+    private void RefreshWatchList() => WatchList.Items.Refresh();
+
+    private async void CheckWatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (_state.Keywords.Count == 0) { WatchStatus.Text = "관심 키워드를 먼저 추가하세요."; return; }
+
+        WatchStatus.Text = "신간 확인 중…";
+        WatchGrid.ItemsSource = null;
+        try
+        {
+            var tasks = _state.Keywords.Select(async kw =>
+            {
+                var books = await _client.SearchAsync(kw, 24);
+                foreach (var b in books) b.Category = kw;
+                return books;
+            });
+            _watchAll = (await Task.WhenAll(tasks))
+                .SelectMany(x => x)
+                .GroupBy(b => b.GoodsId).Select(g => g.First())
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            WatchStatus.Text = "확인 실패: " + ex.Message;
+            return;
+        }
+        ApplyWatchFilter();
+    }
+
+    private void ApplyWatchFilter()
+    {
+        var newCount = _state.MarkNew(_watchAll);
+        var view = _watchAll
+            .OrderByDescending(b => b.IsNew)
+            .ThenByDescending(b => b.PubOn ?? DateTime.MinValue)
+            .ToList();
+
+        WatchGrid.ItemsSource = view;
+        WatchStatus.Text = $"{view.Count}권 · 🆕 새 책 {newCount}권";
+    }
+
+    private void MarkSeenWatch_Click(object sender, RoutedEventArgs e)
+    {
+        _state.MarkSeen(_watchAll);
+        ApplyWatchFilter();
+    }
+
+    // ══════════ 공유: 상세 / 브라우저 ══════════
 
     private async void Grid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Grid.SelectedItem is not Book b) return;
+        if (((DataGrid)sender).SelectedItem is not Book b) return;
+        _current = b;
         DTitle.Text = b.Title;
         DMeta.Text = $"{b.Author} · {b.Publisher} · {b.PubDate} · {b.Price}원";
         DEbook.Text = "전자책: 확인 중…";
@@ -99,7 +236,20 @@ public partial class MainWindow : Window
 
     private void OpenBrowser_Click(object sender, RoutedEventArgs e)
     {
-        if (Grid.SelectedItem is Book b)
+        if (_current is Book b)
             Process.Start(new ProcessStartInfo(b.Url) { UseShellExecute = true });
+    }
+
+    // "2025-01" / "2025.1" / "202501" → 시작일 또는 말일
+    private static DateTime? ParseMonth(string s, bool endOfMonth)
+    {
+        s = s.Trim();
+        if (s.Length == 0) return null;
+        var digits = new string(s.Where(char.IsDigit).ToArray());
+        if (digits.Length < 4) return null;
+        var year = int.Parse(digits[..4]);
+        var month = digits.Length >= 6 ? int.Parse(digits.Substring(4, 2)) : (endOfMonth ? 12 : 1);
+        month = Math.Clamp(month, 1, 12);
+        return endOfMonth ? new DateTime(year, month, DateTime.DaysInMonth(year, month)) : new DateTime(year, month, 1);
     }
 }

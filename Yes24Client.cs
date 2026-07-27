@@ -29,8 +29,19 @@ public class Yes24Client
     public async Task<List<Book>> SearchAsync(string keyword, int size = 24)
     {
         var url = $"https://www.yes24.com/product/search?query={Uri.EscapeDataString(keyword)}&size={size}";
-        var html = await GetHtmlAsync(url);
+        return ParseUnits(await GetHtmlAsync(url));
+    }
 
+    /// <summary>카테고리 대분류의 신간 목록. 검색 페이지와 동일한 itemUnit 구조라 파서 재사용.</summary>
+    public async Task<List<Book>> NewByCategoryAsync(string categoryNumber, int size = 24)
+    {
+        var url = $"https://www.yes24.com/product/category/newproduct?categoryNumber={categoryNumber}&pageNumber=1&pageSize={size}";
+        return ParseUnits(await GetHtmlAsync(url));
+    }
+
+    // 검색·신간 페이지 공통: itemUnit 블록을 잘라 책 정보 추출 (goodsId 기준 중복 제거)
+    private static List<Book> ParseUnits(string html)
+    {
         var books = new List<Book>();
         var seen = new HashSet<string>();   // 사이드바 추천 등 중복(같은 goodsId) 제거
         var units = html.Split(new[] { "class=\"itemUnit\"" }, StringSplitOptions.None);

@@ -10,8 +10,31 @@ public class Book
     public DateTime? PubOn { get; set; }             // 필터용
     public string Price { get; set; } = "";
     public bool HasEbook { get; set; }
+    public string Category { get; set; } = "";       // 신간 탭: 어느 대분류에서 왔는지 / 관심 탭: 매칭 키워드
+    public bool IsNew { get; set; }                  // 지난 확인 이후 처음 등장한 책
+    public string NewMark => IsNew ? "🆕 NEW" : "";
     public string EbookMark => HasEbook ? "📱 있음" : "종이책";
     public string Url => $"https://www.yes24.com/product/goods/{GoodsId}";
+}
+
+// Yes24 국내도서 대분류 (categoryNumber는 신간 조회에 사용) — 코드 유효성 검증 완료
+public record Category(string Code, string Name);
+
+public static class Categories
+{
+    public static readonly Category[] All =
+    {
+        new("001001046", "소설/시/희곡"),
+        new("001001019", "인문"),
+        new("001001025", "경제/경영"),
+        new("001001026", "자기계발"),
+        new("001001003", "IT/컴퓨터"),
+        new("001001004", "기술/공학"),
+        new("001001002", "자연과학"),
+        new("001001005", "사회과학"),
+        new("001001010", "역사"),
+        new("001001009", "여행"),
+    };
 }
 
 public class BookDetail
