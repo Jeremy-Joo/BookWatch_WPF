@@ -7,8 +7,8 @@ namespace BookWatch;
 
 public partial class MainWindow : Window
 {
-    private readonly Yes24Client _client = new();
     private readonly AppState _state = AppState.Load();
+    private IBookSource _client = new Yes24Client();
 
     private List<Book> _searchAll = new();   // 탭별 원본(필터 전) 목록
     private List<Book> _newAll = new();
@@ -25,6 +25,46 @@ public partial class MainWindow : Window
 
         WatchList.ItemsSource = _state.Keywords;
         RefreshWatchList();
+
+        // 데이터 소스 설정 복원 + 클라이언트 구성
+        SourceCombo.SelectedIndex = _state.Source == "aladin" ? 1 : 0;
+        TtbKeyBox.Text = _state.TtbKey;
+        BuildClient();
+    }
+
+    // ══════════ 데이터 소스 ══════════
+
+    private void BuildClient()
+    {
+        if (_state.Source == "aladin" && !string.IsNullOrWhiteSpace(_state.TtbKey))
+        {
+            _client = new AladinClient(_state.TtbKey);
+            SourceStatus.Text = "소스: 알라딘 API";
+        }
+        else
+        {
+            if (_state.Source == "aladin")
+                SourceStatus.Text = "알라딘 키가 없어 Yes24로 동작합니다.";
+            else
+                SourceStatus.Text = "소스: Yes24";
+            _client = new Yes24Client();
+        }
+    }
+
+    private void Source_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _state.Source = SourceCombo.SelectedIndex == 1 ? "aladin" : "yes24";
+        BuildClient();
+    }
+
+    private void SaveSource_Click(object sender, RoutedEventArgs e)
+    {
+        _state.Source = SourceCombo.SelectedIndex == 1 ? "aladin" : "yes24";
+        _state.TtbKey = TtbKeyBox.Text.Trim();
+        _state.Save();
+        BuildClient();
+        SourceStatus.Text = "저장됨 · " + SourceStatus.Text;
     }
 
     // ══════════ 탭 1: 검색 ══════════
@@ -90,7 +130,7 @@ public partial class MainWindow : Window
         {
             var tasks = picked.Select(async c =>
             {
-                var books = await _client.NewByCategoryAsync(c.Code);
+                var books = await _client.NewByCategoryAsync(c);
                 foreach (var b in books) b.Category = c.Name;
                 return books;
             });
@@ -202,6 +242,19 @@ public partial class MainWindow : Window
     private void MarkSeenWatch_Click(object sender, RoutedEventArgs e)
     {
         _state.MarkSeen(_watchAll);
+        ApplyWatchFilter();
+    }
+
+    // 확인 기록 전체 초기화 (신간·관심 공통) — 이후 모든 책이 다시 NEW
+    private void ResetSeen_Click(object sender, RoutedEventArgs e)
+    {
+        var r = MessageBox.Show(
+            "확인 기록(이미 본 책)을 모두 지웁니다.\n신간·관심 키워드 목록의 책이 다시 NEW로 표시됩니다. 계속할까요?",
+            "NEW 기록 초기화", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (r != MessageBoxResult.OK) return;
+
+        _state.ClearSeen();
+        ApplyNewFilter();
         ApplyWatchFilter();
     }
 

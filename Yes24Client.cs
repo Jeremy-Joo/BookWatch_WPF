@@ -8,8 +8,10 @@ namespace BookWatch;
 /// Yes24 검색/상세 페이지를 긁어 책 정보를 추출한다.
 /// 서버사이드 렌더링(UTF-8)이라 HTML 정규식 파싱으로 충분.
 /// </summary>
-public class Yes24Client
+public class Yes24Client : IBookSource
 {
+    public string Name => "Yes24";
+
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
@@ -33,9 +35,9 @@ public class Yes24Client
     }
 
     /// <summary>카테고리 대분류의 신간 목록. 검색 페이지와 동일한 itemUnit 구조라 파서 재사용.</summary>
-    public async Task<List<Book>> NewByCategoryAsync(string categoryNumber, int size = 24)
+    public async Task<List<Book>> NewByCategoryAsync(Category cat, int size = 24)
     {
-        var url = $"https://www.yes24.com/product/category/newproduct?categoryNumber={categoryNumber}&pageNumber=1&pageSize={size}";
+        var url = $"https://www.yes24.com/product/category/newproduct?categoryNumber={cat.Code}&pageNumber=1&pageSize={size}";
         return ParseUnits(await GetHtmlAsync(url));
     }
 

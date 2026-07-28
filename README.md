@@ -29,3 +29,13 @@ dotnet run
 
 ## 향후
 - 알라딘 OpenAPI 백엔드 옵션(더 안정적), Windows 토스트 알림, 백그라운드 주기 확인, CSV 내보내기
+
+## 데이터 소스 (Yes24 / 알라딘)
+상단 "데이터 소스"에서 선택:
+- **Yes24** (기본): 키 불필요, HTML 스크래핑. 사이트 개편 시 파서 영향 가능.
+- **알라딘(API)**: 공식 OpenAPI(JSON, 안정적). **무료 TTB 키** 필요 —
+  알라딘 회원가입 → [OpenAPI 인증키 신청](https://www.aladin.co.kr/ttb/apiguide.aspx) → 키를 입력·저장.
+  - 검색: ItemSearch, 신간: 분류명 최신순(ItemSearch+Sort=PublishTime),
+    상세: ItemLookUp(OptResult=Toc,Story,ebookList)로 목차·책소개·전자책 유무.
+  - ⚠ 분류별 신간은 정확한 CID 대신 분류명 검색으로 근사(추후 CID 매핑으로 개선 가능).
+  - 키 미입력 시 자동으로 Yes24로 동작.

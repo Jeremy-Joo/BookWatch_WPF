@@ -12,6 +12,8 @@ public class AppState
 {
     public List<string> Keywords { get; set; } = new();
     public HashSet<string> SeenIds { get; set; } = new();
+    public string Source { get; set; } = "yes24";     // "yes24" | "aladin"
+    public string TtbKey { get; set; } = "";           // 알라딘 OpenAPI 키
 
     private static string Dir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BookWatch");
@@ -48,6 +50,13 @@ public class AppState
     public void MarkSeen(IEnumerable<Book> books)
     {
         foreach (var b in books) SeenIds.Add(b.GoodsId);
+        Save();
+    }
+
+    // 본 집합 전체 초기화 — 이후 모든 책이 다시 NEW로 판정된다. (신간·관심 탭 공통)
+    public void ClearSeen()
+    {
+        SeenIds.Clear();
         Save();
     }
 }
