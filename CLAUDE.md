@@ -1,0 +1,33 @@
+# BookWatch — 도서 검색/신간 감시 (WPF)
+
+Yes24·알라딘에서 책을 검색해 목차·책소개·전자책 유무·가격을 정리해 보여주는 개인용 WPF 도구.
+
+## 빌드 / 실행
+
+```
+dotnet build BookWatch.sln      # net10.0-windows
+dotnet run --project BookWatch.csproj
+```
+
+Windows 전용(WPF). 알라딘 API를 쓰려면 앱 내 설정에서 **TTB 키**를 입력해야 하며, 입력값은 영속화된다.
+
+## 구조
+
+| 파일 | 역할 |
+|---|---|
+| `IBookSource.cs` | 도서 소스 공통 인터페이스 |
+| `AladinClient.cs` | 알라딘 OpenAPI (ItemSearch / ItemLookUp) |
+| `Yes24Client.cs` | Yes24 HTML 스크래핑 |
+| `Models.cs` | 도서 모델 |
+| `AppState.cs` | 설정·상태 영속화 |
+| `MainWindow.xaml(.cs)` | 검색/신간/관심 키워드 탭 UI |
+
+## 진행 중
+
+- `Yes24Client`가 아직 `IBookSource`를 구현하지 않음. 인터페이스 적용해서 소스 교체가 균일하게 되도록 정리할 것.
+- 두 소스 결과를 합칠 때 **제목 기준 dedupe는 피할 것** — 표기 흔들림이 많다. ISBN 기준이 안전.
+
+## 주의
+
+- 알라딘은 공식 API, Yes24는 **HTML 스크래핑**이다. Yes24 쪽은 사이트 마크업이 바뀌면 조용히 깨진다.
+  전자책 유무 판별도 검색 결과 HTML의 eBook 판형 링크에 의존한다.
