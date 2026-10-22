@@ -14,6 +14,8 @@ public partial class MainWindow : Window
     private List<Book> _newAll = new();
     private List<Book> _watchAll = new();
     private Book? _current;                    // 상세/브라우저 대상
+    private CancellationTokenSource? _newLoadCancellation;
+    private string _newNotice = "";
 
     public MainWindow()
     {
@@ -21,7 +23,7 @@ public partial class MainWindow : Window
 
         // 신간 탭 분류 체크박스 동적 생성
         foreach (var c in Categories.All)
-            CategoryPanel.Children.Add(new CheckBox { Content = c.Name, Tag = c.Code });
+            CategoryPanel.Children.Add(new CheckBox { Content = c.Name, Tag = c });
 
         WatchList.ItemsSource = _state.Keywords;
         RefreshWatchList();
@@ -30,6 +32,7 @@ public partial class MainWindow : Window
         SourceCombo.SelectedIndex = _state.Source == "aladin" ? 1 : 0;
         TtbKeyBox.Text = _state.TtbKey;
         BuildClient();
+        Closed += (_, _) => _newLoadCancellation?.Cancel();
     }
 
     // ══════════ 데이터 소스 ══════════
@@ -118,40 +121,73 @@ public partial class MainWindow : Window
 
     private async void LoadNew_Click(object sender, RoutedEventArgs e)
     {
+        if (_newLoadCancellation != null) return;
         var picked = CategoryPanel.Children.OfType<CheckBox>()
             .Where(cb => cb.IsChecked == true)
-            .Select(cb => new Category((string)cb.Tag, (string)cb.Content))
+            .Select(cb => (Category)cb.Tag)
             .ToList();
         if (picked.Count == 0) { NewStatus.Text = "분류를 하나 이상 선택하세요."; return; }
 
-        NewStatus.Text = "신간 불러오는 중…";
-        NewGrid.ItemsSource = null;
+        using var cancellation = new CancellationTokenSource();
+        _newLoadCancellation = cancellation;
+        var client = _client;
+        LoadNewButton.IsEnabled = false;
+        CancelNewButton.IsEnabled = true;
+        SourcePanel.IsEnabled = false;
+        CategoryPanel.IsEnabled = false;
+        NewStatus.Text = "신간 전체 페이지를 불러오는 중…";
+        var progress = new Progress<string>(message =>
+        {
+            if (_newLoadCancellation == cancellation && !cancellation.IsCancellationRequested)
+                NewStatus.Text = message;
+        });
         try
         {
-            var tasks = picked.Select(async c =>
+            var collected = new List<Book>();
+            var notices = new List<string>();
+            // 분류별로 순서대로 읽어 동시 요청 폭주를 피한다. 실패한 분류는 명시한다.
+            foreach (var c in picked)
             {
-                var books = await _client.NewByCategoryAsync(c);
-                foreach (var b in books) b.Category = c.Name;
-                return books;
-            });
-            _newAll = (await Task.WhenAll(tasks))
-                .SelectMany(x => x)
+                cancellation.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    var result = await client.NewByCategoryAsync(c, progress, cancellation.Token);
+                    foreach (var b in result.Books) b.Category = c.Name;
+                    collected.AddRange(result.Books);
+                    if (result.Notice.Length > 0) notices.Add(result.Notice);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+                catch (Exception ex) { notices.Add($"{c.Name} 조회 실패: {ex.Message}"); }
+            }
+            cancellation.Token.ThrowIfCancellationRequested();
+            _newAll = collected
                 .GroupBy(b => b.GoodsId).Select(g => g.First())   // 카테고리 간 중복 제거
                 .ToList();
+            _newNotice = string.Join(" / ", notices);
+            _newLoadCancellation = null;
+            ApplyNewFilter();
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            NewStatus.Text = "불러오기 실패: " + ex.Message;
-            return;
+            NewStatus.Text = "조회 중지됨 · 이전 목록을 유지합니다.";
         }
-        ApplyNewFilter();
+        finally
+        {
+            _newLoadCancellation = null;
+            LoadNewButton.IsEnabled = true;
+            CancelNewButton.IsEnabled = false;
+            SourcePanel.IsEnabled = true;
+            CategoryPanel.IsEnabled = true;
+        }
     }
+
+    private void CancelNew_Click(object sender, RoutedEventArgs e) => _newLoadCancellation?.Cancel();
 
     private void NewFilter_Changed(object sender, RoutedEventArgs e) => ApplyNewFilter();
 
     private void ApplyNewFilter()
     {
-        var newCount = _state.MarkNew(_newAll);
+        _state.MarkNew(_newAll);
         var view = _newAll
             .Where(b => NewEbookOnly.IsChecked != true || b.HasEbook)
             .OrderByDescending(b => b.IsNew)                       // NEW 먼저
@@ -159,7 +195,9 @@ public partial class MainWindow : Window
             .ToList();
 
         NewGrid.ItemsSource = view;
-        NewStatus.Text = $"{view.Count}권 · 🆕 새 책 {newCount}권";
+        if (_newLoadCancellation == null)
+            NewStatus.Text = $"{view.Count}권 (수집 {_newAll.Count}권) · 🆕 새 책 {view.Count(b => b.IsNew)}권" +
+                             (_newNotice.Length > 0 ? $" · {_newNotice}" : "");
     }
 
     private void MarkSeenNew_Click(object sender, RoutedEventArgs e)
