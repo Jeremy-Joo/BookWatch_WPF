@@ -7,7 +7,7 @@ namespace BookWatch;
 /// <summary>
 /// 알라딘 OpenAPI 클라이언트 (공식 API, JSON). TTB 키 필요(무료).
 ///  - ItemSearch : 키워드 검색
-///  - ItemSearch + Sort=PublishTime : 분류명으로 최신순(신간) 대체 (CID 불확실성 회피)
+///  - ItemList + ItemNewAll + CategoryId : 분류별 신간 (API 상한 200권)
 ///  - ItemLookUp + OptResult=Toc,Story,ebookList : 목차·책소개·전자책 유무
 /// </summary>
 public class AladinClient : IBookSource
@@ -18,15 +18,20 @@ public class AladinClient : IBookSource
     private const string Ver = "20131101";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly string _key;
+    private readonly HttpClient _http;
 
-    public AladinClient(string ttbKey) => _key = ttbKey;
+    public AladinClient(string ttbKey, HttpClient? http = null)
+    {
+        _key = ttbKey;
+        _http = http ?? Http;
+    }
 
     private string Q(string s) => Uri.EscapeDataString(s);
 
-    private async Task<JsonElement> GetAsync(string url)
+    private async Task<JsonElement> GetAsync(string url, CancellationToken cancellationToken = default)
     {
-        var json = await Http.GetStringAsync(url);
-        var doc = JsonDocument.Parse(json);
+        var json = await _http.GetStringAsync(url, cancellationToken);
+        using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.TryGetProperty("errorCode", out var ec) && ec.GetInt32() != 0)
             throw new Exception("알라딘 API: " + root.GetProperty("errorMessage").GetString());
@@ -40,19 +45,42 @@ public class AladinClient : IBookSource
         return ParseList(await GetAsync(url));
     }
 
-    public async Task<List<Book>> NewByCategoryAsync(Category cat, int size = 24)
+    public async Task<NewBooksResult> NewByCategoryAsync(Category cat,
+        IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
-        // 분류명을 키워드로, 출판일 최신순 → 신간 근사(정확한 CID 없이 동작)
-        var url = $"{Base}ItemSearch.aspx?ttbkey={_key}&Query={Q(cat.Name)}&QueryType=Keyword" +
-                  $"&Sort=PublishTime&MaxResults={size}&start=1&SearchTarget=Book&output=js&Version={Ver}";
-        return ParseList(await GetAsync(url));
+        if (cat.AladinId <= 0) throw new ArgumentException("알라딘 분류 ID가 필요합니다.", nameof(cat));
+        var books = new List<Book>();
+        var seen = new HashSet<string>();
+        // 공식 상품 리스트 API: 페이지당 50개, 총 200개까지만 조회 가능.
+        const int pageSize = 50;
+        for (var page = 1; page <= 4; page++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report($"{cat.Name}: {page}페이지 조회 중 · {books.Count}권");
+            var url = $"{Base}ItemList.aspx?ttbkey={Q(_key)}&QueryType=ItemNewAll&CategoryId={cat.AladinId}" +
+                      $"&MaxResults={pageSize}&start={page}&SearchTarget=Book&output=js&Version={Ver}&OptResult=ebookList";
+            var root = await GetAsync(url, cancellationToken);
+            if (!root.TryGetProperty("item", out var items) || items.ValueKind != JsonValueKind.Array ||
+                !root.TryGetProperty("totalResults", out var totalElement) || !totalElement.TryGetInt32(out var total))
+                throw new InvalidOperationException("알라딘 신간 목록 응답을 읽지 못했습니다.");
+            var batch = ParseList(root);
+            var added = 0;
+            foreach (var book in batch)
+                if (seen.Add(book.GoodsId)) { books.Add(book); added++; }
+            if ((batch.Count > 0 && added == 0) || (batch.Count == 0 && (page - 1) * pageSize < Math.Min(total, 200)))
+                throw new InvalidOperationException("알라딘 신간 페이지가 비어 있거나 이전 페이지를 반복합니다.");
+            if (page * pageSize >= Math.Min(total, 200))
+                return new NewBooksResult(books, total > 200 || books.Count == 200
+                    ? $"{cat.Name}: API 조회 상한 200권에 도달했습니다. 전체 신간이 아닐 수 있습니다." : "");
+        }
+        throw new InvalidOperationException("알라딘 신간 조회를 완료하지 못했습니다.");
     }
 
-    public async Task<BookDetail> GetDetailAsync(string itemId)
+    public async Task<BookDetail> GetDetailAsync(string itemId, CancellationToken cancellationToken = default)
     {
         var url = $"{Base}ItemLookUp.aspx?ttbkey={_key}&itemIdType=ItemId&ItemId={itemId}" +
                   $"&output=js&Version={Ver}&OptResult=Toc,Story,ebookList";
-        var root = await GetAsync(url);
+        var root = await GetAsync(url, cancellationToken);
         if (!root.TryGetProperty("item", out var items) || items.GetArrayLength() == 0)
             return new BookDetail();
         var it = items[0];
@@ -71,6 +99,7 @@ public class AladinClient : IBookSource
 
         return new BookDetail
         {
+            Isbn13 = Str(it, "isbn13"),
             Description = StripText(desc),
             Toc = StripLines(toc),
             HasEbook = ebook,
@@ -95,7 +124,9 @@ public class AladinClient : IBookSource
                 PubOn = ParseDate(date),
                 Price = Str(it, "priceSales"),
                 Link = Str(it, "link"),
-                HasEbook = Str(it, "mallType") == "EBOOK",   // 검색결과 판형 힌트(상세에서 확정)
+                HasEbook = Str(it, "mallType") == "EBOOK" ||
+                    (it.TryGetProperty("subInfo", out var sub) && sub.ValueKind == JsonValueKind.Object &&
+                     sub.TryGetProperty("ebookList", out var ebooks) && ebooks.ValueKind == JsonValueKind.Array && ebooks.GetArrayLength() > 0),
             });
         }
         return books;
