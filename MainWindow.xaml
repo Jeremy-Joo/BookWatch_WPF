@@ -1,13 +1,27 @@
 <Window x:Class="BookWatch.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BookWatch — Yes24 도서 검색·신간 알림" Width="1200" Height="780"
+        xmlns:local="clr-namespace:BookWatch"
+        Title="BookWatch — 서점·도서관 도서 조회" Width="1200" Height="780"
         Background="#1E1E2E" WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
         <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#C8CAD8"/></Style>
         <Style TargetType="Button"><Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="3,0"/></Style>
         <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#C8CAD8"/><Setter Property="Margin" Value="0,0,10,4"/></Style>
+
+        <Style x:Key="LibraryStatusCell" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#243344"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=IsSelected}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="LibraryStatusHeader" TargetType="DataGridColumnHeader">
+            <Setter Property="ToolTip" Value="동일 ISBN 기준 소장 여부입니다. 책을 선택하면 지점별 대출 상태를 볼 수 있습니다."/>
+        </Style>
 
         <!-- NEW(처음 등장한 책) 행 강조 -->
         <Style x:Key="BookRow" TargetType="DataGridRow">
@@ -23,6 +37,7 @@
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
@@ -32,7 +47,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- 데이터 소스 설정 -->
-        <WrapPanel Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,8">
+        <WrapPanel x:Name="SourcePanel" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,8">
             <TextBlock Text="데이터 소스" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <ComboBox x:Name="SourceCombo" Width="110" VerticalAlignment="Center" SelectionChanged="Source_Changed">
                 <ComboBoxItem Content="Yes24"/>
@@ -40,12 +55,18 @@
             </ComboBox>
             <TextBlock Text="알라딘 TTB 키" VerticalAlignment="Center" Margin="14,0,6,0"/>
             <TextBox x:Name="TtbKeyBox" Width="260" Padding="6,4" VerticalAlignment="Center"
-                     ToolTip="알라딘 회원가입 후 OpenAPI 신청 → 무료 발급"/>
+                     ToolTip="기존 TTB 키 입력. 신규 발급은 종료되었으며 API는 2026-10-30 종료 예정입니다."/>
             <Button Content="저장" Click="SaveSource_Click" Margin="8,0,0,0"/>
             <TextBlock x:Name="SourceStatus" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#8890B0"/>
         </WrapPanel>
 
-        <TabControl Grid.Row="1" Grid.Column="0" Background="#1E1E2E" BorderBrush="#33FFFFFF">
+        <WrapPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,8">
+            <TextBlock Text="조회 도서관" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <ComboBox x:Name="ScopeBox" Width="240" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="ScopeChanged"/>
+            <Button x:Name="LibrarySettingsButton" Content="도서관 설정" Click="LibrarySettingsClick"/>
+            <TextBlock x:Name="ScopeInfo" VerticalAlignment="Center" Margin="8,0" TextWrapping="Wrap"/>
+        </WrapPanel>
+        <TabControl x:Name="MainTabs" SelectionChanged="MainTabs_Changed" Grid.Row="2" Grid.Column="0" Background="#1E1E2E" BorderBrush="#33FFFFFF">
 
             <!-- ══════════ 탭 1: 검색 ══════════ -->
             <TabItem Header="🔍 검색">
@@ -63,7 +84,7 @@
                         </ComboBox>
                         <CheckBox x:Name="SearchEbookOnly" Content="전자책만" VerticalAlignment="Center"
                                   Margin="14,0,0,0" Checked="SearchFilter_Changed" Unchecked="SearchFilter_Changed"/>
-                        <Button Content="검색" Click="Search_Click" Margin="14,0,0,0"/>
+                        <Button x:Name="BookSearchButton" Content="검색" Click="Search_Click" Margin="14,0,0,0"/>
                         <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#8890B0"/>
                     </WrapPanel>
                     <DataGrid x:Name="SearchGrid" RowStyle="{StaticResource BookRow}"
@@ -73,6 +94,8 @@
                               GridLinesVisibility="Horizontal">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="제목" Binding="{Binding Title}" Width="2*"/>
+                            <DataGridTextColumn x:Name="SearchLibraryColumn" Header="안양도서관" Binding="{Binding LibraryStatus}" Width="138"
+                                                ElementStyle="{StaticResource LibraryStatusCell}" HeaderStyle="{StaticResource LibraryStatusHeader}"/>
                             <DataGridTextColumn Header="저자" Binding="{Binding Author}" Width="*"/>
                             <DataGridTextColumn Header="출판사" Binding="{Binding Publisher}" Width="*"/>
                             <DataGridTextColumn Header="출판일" Binding="{Binding PubDate}" Width="90"/>
@@ -89,25 +112,32 @@
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                         <TextBlock Text="분류 선택 (여러 개 가능)" Foreground="#7C9EFF" FontWeight="Bold" Margin="0,0,0,4"/>
                         <WrapPanel x:Name="CategoryPanel"/>
+                        <TextBlock Text="Yes24: 최근 2개월 등록 신상품의 전체 페이지 · 알라딘: 분류별 최대 200권"
+                                   TextWrapping="Wrap" Foreground="#8890B0" Margin="0,3,0,4"/>
                         <WrapPanel Margin="0,4,0,0">
-                            <Button Content="🆕 신간 불러오기" Click="LoadNew_Click"/>
+                            <Button x:Name="LoadNewButton" Content="🆕 신간 불러오기" Click="LoadNew_Click"/>
+                            <Button x:Name="CancelNewButton" Content="중지" Click="CancelNew_Click" IsEnabled="False"/>
                             <Button Content="✓ 읽음 처리" Click="MarkSeenNew_Click" ToolTip="현재 목록의 NEW 표시를 지웁니다"/>
                             <Button Content="↺ NEW 기록 초기화" Click="ResetSeen_Click"
                                     ToolTip="확인 기록을 모두 지워 다시 전부 NEW로 표시합니다 (신간·관심 공통)"/>
                             <CheckBox x:Name="NewEbookOnly" Content="전자책만" VerticalAlignment="Center"
                                       Margin="14,0,0,0" Checked="NewFilter_Changed" Unchecked="NewFilter_Changed"/>
-                            <TextBlock x:Name="NewStatus" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#8890B0"/>
                         </WrapPanel>
+                        <TextBlock x:Name="NewStatus" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="#8890B0"/>
                     </StackPanel>
                     <DataGrid x:Name="NewGrid" RowStyle="{StaticResource BookRow}"
                               AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                              SelectionChanged="Grid_SelectionChanged"
+                              SelectionChanged="Grid_SelectionChanged" LoadingRow="NewGrid_LoadingRow"
+                              UnloadingRow="NewGrid_UnloadingRow" ScrollViewer.ScrollChanged="NewGrid_ScrollChanged"
+                              IsVisibleChanged="NewGrid_VisibilityChanged"
                               Background="#2A2A3E" RowBackground="White" AlternatingRowBackground="#EEF"
                               GridLinesVisibility="Horizontal">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Binding="{Binding NewMark}" Width="70"/>
                             <DataGridTextColumn Header="분류" Binding="{Binding Category}" Width="90"/>
-                            <DataGridTextColumn Header="제목" Binding="{Binding Title}" Width="2*"/>
+                            <DataGridTextColumn Header="제목" Binding="{Binding Title}" Width="2*" MinWidth="130"/>
+                            <DataGridTextColumn x:Name="NewLibraryColumn" Header="안양도서관" Binding="{Binding LibraryStatus}" Width="138"
+                                                ElementStyle="{StaticResource LibraryStatusCell}" HeaderStyle="{StaticResource LibraryStatusHeader}"/>
                             <DataGridTextColumn Header="저자" Binding="{Binding Author}" Width="*"/>
                             <DataGridTextColumn Header="출판일" Binding="{Binding PubDate}" Width="90"/>
                             <DataGridTextColumn Header="가격" Binding="{Binding Price}" Width="70"/>
@@ -156,18 +186,26 @@
                     </DataGrid>
                 </DockPanel>
             </TabItem>
+            <TabItem x:Name="LibraryTab" Header="안양도서관">
+                <Grid>
+                    <local:AnyangSearchView x:Name="LibraryView"/>
+                    <local:NationalSearchView x:Name="NationalView" Visibility="Collapsed"/>
+                </Grid>
+            </TabItem>
         </TabControl>
 
-        <GridSplitter Grid.Row="1" Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="#33FFFFFF"/>
+        <GridSplitter x:Name="DetailSplitter" Grid.Row="2" Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="#33FFFFFF"/>
 
         <!-- 공유 상세 패널 -->
-        <Border Grid.Row="1" Grid.Column="2" Background="#12121C" CornerRadius="6" Padding="12">
+        <Border x:Name="DetailBorder" Grid.Row="2" Grid.Column="2" Background="#12121C" CornerRadius="6" Padding="12">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="DetailPanel">
                     <TextBlock x:Name="DTitle" FontSize="16" FontWeight="Bold" Foreground="White" TextWrapping="Wrap"/>
                     <TextBlock x:Name="DMeta" Margin="0,4,0,8" TextWrapping="Wrap"/>
                     <TextBlock x:Name="DEbook" Margin="0,0,0,8" FontWeight="Bold"/>
                     <Button Content="🌐 브라우저에서 열기" Click="OpenBrowser_Click" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                    <TextBlock x:Name="LibraryHeading" Text="안양도서관 소장정보" FontWeight="Bold" Foreground="#7C9EFF" Margin="0,4,0,2"/>
+                    <TextBlock x:Name="DLibrary" TextWrapping="Wrap" Margin="0,0,0,10"/>
                     <TextBlock Text="책소개" FontWeight="Bold" Foreground="#7C9EFF" Margin="0,4,0,2"/>
                     <TextBlock x:Name="DDesc" TextWrapping="Wrap" Margin="0,0,0,10"/>
                     <TextBlock Text="목차" FontWeight="Bold" Foreground="#7C9EFF" Margin="0,4,0,2"/>

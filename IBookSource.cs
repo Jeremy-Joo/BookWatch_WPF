@@ -5,6 +5,7 @@ public interface IBookSource
 {
     string Name { get; }
     Task<List<Book>> SearchAsync(string keyword, int size = 24);
-    Task<List<Book>> NewByCategoryAsync(Category cat, int size = 24);
-    Task<BookDetail> GetDetailAsync(string id);
+    Task<NewBooksResult> NewByCategoryAsync(Category cat,
+        IProgress<string>? progress = null, CancellationToken cancellationToken = default);
+    Task<BookDetail> GetDetailAsync(string id, CancellationToken cancellationToken = default);
 }

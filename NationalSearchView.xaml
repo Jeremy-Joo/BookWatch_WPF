@@ -1,0 +1,28 @@
+<UserControl x:Class="BookWatch.NationalSearchView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <DockPanel Margin="8">
+   <StackPanel DockPanel.Dock="Top">
+    <WrapPanel>
+     <TextBlock Text="키워드 또는 ISBN" VerticalAlignment="Center" Margin="0,0,6,0"/>
+     <TextBox x:Name="Term" Width="250" Padding="5,3" KeyDown="TermDown"/>
+     <Button x:Name="SearchButton" Content="내 도서관 검색" Click="SearchClick"/>
+     <CheckBox x:Name="OnlyHeld" Content="소장 도서관만" IsChecked="True" Margin="12,0" VerticalAlignment="Center" Click="FilterClick"/>
+    </WrapPanel>
+    <WrapPanel Margin="0,8">
+     <Button x:Name="Prev" Content="이전" IsEnabled="False" Click="PreviousClick"/>
+     <TextBlock x:Name="PageLabel" VerticalAlignment="Center" Margin="6,0"/>
+     <Button x:Name="Next" Content="다음" IsEnabled="False" Click="NextClick"/>
+     <TextBlock x:Name="Status" Margin="12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    </WrapPanel>
+   </StackPanel>
+   <DataGrid x:Name="Results" AutoGenerateColumns="False" IsReadOnly="True">
+    <DataGrid.Resources><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#222230"/></Style></DataGrid.Resources>
+    <DataGrid.Columns>
+      <DataGridTextColumn Header="제목" Binding="{Binding Book.Title}" Width="2*"/>
+      <DataGridTextColumn Header="저자" Binding="{Binding Book.Author}" Width="*"/>
+      <DataGridTextColumn Header="도서관" Binding="{Binding Holding.Library.Name}" Width="*"/>
+      <DataGridTextColumn Header="소장·대출 상태" Binding="{Binding Holding.Status}" Width="*"/>
+      <DataGridTextColumn Header="ISBN" Binding="{Binding Book.Isbn}" Width="120"/>
+    </DataGrid.Columns>
+   </DataGrid>
+ </DockPanel>
+</UserControl>
