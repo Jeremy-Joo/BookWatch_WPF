@@ -1,0 +1,56 @@
+<UserControl x:Class="BookWatch.AnyangSearchView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="8">
+        <StackPanel DockPanel.Dock="Top">
+            <WrapPanel Margin="0,0,0,8" VerticalAlignment="Center">
+                <ComboBox x:Name="Mode" SelectedIndex="0" Width="115" Margin="0,0,6,0" SelectionChanged="ModeChanged" AutomationProperties.Name="검색 방식">
+                    <ComboBoxItem Content="키워드 · ISBN"/><ComboBoxItem Content="주제별 (KDC)"/>
+                </ComboBox>
+                <TextBox x:Name="Term" Width="255" Padding="5,3" KeyDown="TermKeyDown" AutomationProperties.Name="키워드 또는 ISBN"/>
+                <ComboBox x:Name="Subject" Width="255" IsEditable="True" DisplayMemberPath="Value" SelectedValuePath="Key"
+                          Visibility="Collapsed" ToolTip="분류를 선택하거나 분야명 또는 세 자리 분류번호를 입력하세요." AutomationProperties.Name="주제 분류"/>
+                <ComboBox x:Name="Material" Width="95" SelectedIndex="0" Margin="8,0,0,0" AutomationProperties.Name="자료 유형">
+                    <ComboBoxItem Content="단행본" Tag="MO"/><ComboBoxItem Content="멀티미디어" Tag="MM"/><ComboBoxItem Content="연속간행물" Tag="SE"/>
+                </ComboBox>
+                <ComboBox x:Name="Branch" Width="150" Margin="6,0" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="도서관 지점"/>
+                <ComboBox x:Name="Sort" Width="180" SelectedIndex="0" SelectionChanged="SortChanged" AutomationProperties.Name="정렬">
+                    <ComboBoxItem Content="기본순"/><ComboBoxItem Content="발행년 내림차순 (최신)"/><ComboBoxItem Content="발행년 오름차순 (오래된)"/>
+                </ComboBox>
+                <Button x:Name="SearchButton" Content="검색" Click="SearchClick"/>
+                <Button x:Name="Advanced" Visibility="Collapsed" Content="정보나루 · 등록일 검색 ↗" Click="AdvancedClick" ToolTip="기존 안양 책찾기 프로그램을 엽니다."/>
+            </WrapPanel>
+            <WrapPanel Margin="0,0,0,8">
+                <CheckBox x:Name="All" Content="모든 책 한 번에 보기" VerticalAlignment="Center" Margin="0,0,14,0" Checked="AllChanged" Unchecked="AllChanged"
+                          ToolTip="페이지를 나누지 않고 검색된 책을 모두 불러옵니다. 대출 상태는 책마다 확인하므로 결과가 많으면 시간이 걸립니다."/>
+                <Button x:Name="Prev" Content="이전" IsEnabled="False" Click="PreviousClick"/>
+                <TextBlock x:Name="PageLabel" Text="—" VerticalAlignment="Center" Margin="9,0"/>
+                <Button x:Name="Next" Content="다음" IsEnabled="False" Click="NextClick"/>
+                <Button x:Name="Stop" Content="중지" Visibility="Collapsed" Click="StopClick" ToolTip="지금까지 확인한 결과를 남기고 조회를 멈춥니다."/>
+                <CheckBox x:Name="Available" Content="대출 가능만" VerticalAlignment="Center" Margin="14,0" Checked="FilterChanged" Unchecked="FilterChanged"/>
+                <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Text="키워드나 ISBN을 입력하거나 주제별 검색을 선택하세요."/>
+            </WrapPanel>
+        </StackPanel>
+        <Button DockPanel.Dock="Bottom" Content="선택한 책의 도서관 상세정보 열기" Click="OpenClick" HorizontalAlignment="Left" Margin="0,8,0,0">
+            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Style.Triggers>
+                <DataTrigger Binding="{Binding ElementName=Results, Path=SelectedItem}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+            </Style.Triggers></Style></Button.Style>
+        </Button>
+        <DataGrid x:Name="Results" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Sorting="GridSorting"
+                  Background="#2A2A3E" RowBackground="White" AlternatingRowBackground="#EEEEFF" GridLinesVisibility="Horizontal">
+            <DataGrid.Resources><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#222230"/></Style></DataGrid.Resources>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="제목" Binding="{Binding Edition.Title}" Width="2*" MinWidth="160"/>
+                <DataGridTextColumn Header="도서관" Binding="{Binding Copy.Branch}" Width="115"/>
+                <DataGridTextColumn Header="대출 상태" Binding="{Binding Copy.State}" Width="150"/>
+                <DataGridTextColumn x:Name="YearColumn" Header="발행년" Binding="{Binding Edition.Year}" Width="65" MinWidth="60"/>
+                <DataGridTextColumn Header="반납예정일" Binding="{Binding Copy.Due}" Width="90" MinWidth="80"/>
+                <DataGridTextColumn Header="자료실" Binding="{Binding Copy.Room}" Width="125"/>
+                <DataGridTextColumn Header="청구기호" Binding="{Binding Copy.Shelf}" Width="130"/>
+                <DataGridTextColumn Header="저자" Binding="{Binding Edition.Author}" Width="110"/>
+                <DataGridTextColumn Header="발행처" Binding="{Binding Edition.Publisher}" Width="110"/>
+                <DataGridTextColumn Header="ISBN" Binding="{Binding Edition.Isbn}" Width="115"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

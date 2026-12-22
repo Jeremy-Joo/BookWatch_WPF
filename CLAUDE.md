@@ -24,10 +24,13 @@ Windows 전용(WPF). 알라딘 API를 쓰려면 앱 내 설정에서 **TTB 키**
 
 ## 진행 중
 
-- `Yes24Client`가 아직 `IBookSource`를 구현하지 않음. 인터페이스 적용해서 소스 교체가 균일하게 되도록 정리할 것.
+- `Yes24Client`, `AladinClient` 모두 `IBookSource` 구현. 신간은 `NewBooksResult`로 목록과 조회 범위 알림을 반환하며 취소·진행 보고를 지원한다.
 - 두 소스 결과를 합칠 때 **제목 기준 dedupe는 피할 것** — 표기 흔들림이 많다. ISBN 기준이 안전.
 
 ## 주의
 
 - 알라딘은 공식 API, Yes24는 **HTML 스크래핑**이다. Yes24 쪽은 사이트 마크업이 바뀌면 조용히 깨진다.
   전자책 유무 판별도 검색 결과 HTML의 eBook 판형 링크에 의존한다.
+- Yes24 신간은 `yesNewList`의 `data-goods-no` 행과 페이지 이동 정보를 사용한다. 펀딩 도서는 링크에 상품 ID가 없을 수 있다. 테스트: `dotnet run --project tests/BookWatch.Regression/BookWatch.Regression.csproj`.
+- 알라딘 API는 2026-10-30 종료 예정(공식 공지: https://blog.aladin.co.kr/openapi/5353304). 새 키 발급을 안내하지 말 것.
+- 안양도서관 `모든 책 한 번에 보기`는 목록을 500건씩 받고 정렬·필터는 화면에서 한다. 대출 상태는 목록에 없어 책마다 요청하므로(동시 3개) 동시 수를 함부로 늘리지 말 것. 서버 목록에 같은 책이 중복으로 나와 `speciesKey`로 제거한다.

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace BookWatch;
 
@@ -15,26 +16,55 @@ public class AppState
     public string Source { get; set; } = "yes24";     // "yes24" | "aladin"
     public string TtbKey { get; set; } = "";           // 알라딘 OpenAPI 키
 
+    [JsonIgnore] public List<MemberLibrary> Libraries { get; set; } = [];
+    [JsonIgnore] public string LibraryScope { get; set; } = "anyang";
+    [JsonIgnore] public string LibraryKeyProtected { get; set; } = "";
+
     private static string Dir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BookWatch");
     private static string FilePath => Path.Combine(Dir, "state.json");
 
-    public static AppState Load()
+    private sealed record LibraryPreferences(List<MemberLibrary> Libraries, string Scope, string ProtectedKey);
+    private string? _path;
+    private string LibraryPath => Path.ChangeExtension(_path ?? FilePath, ".libraries.json");
+    public static AppState Load() => Load(FilePath);
+    internal static AppState Load(string path)
     {
+        AppState? state = null;
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppState>(File.ReadAllText(FilePath)) ?? new AppState();
+            if (File.Exists(path)) state = JsonSerializer.Deserialize<AppState>(File.ReadAllText(path));
         }
-        catch { /* 손상 시 초기화 */ }
-        return new AppState();
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+        state ??= new();
+        state._path = path;
+        try
+        {
+            if (File.Exists(state.LibraryPath) &&
+                JsonSerializer.Deserialize<LibraryPreferences>(File.ReadAllText(state.LibraryPath)) is { } prefs)
+            {
+                state.Libraries = prefs.Libraries ?? [];
+                state.LibraryScope = prefs.Scope ?? "anyang";
+                state.LibraryKeyProtected = prefs.ProtectedKey ?? "";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+        return state;
     }
 
-    public void Save()
+    public void Save() => SaveJson(_path ?? FilePath, this);
+    internal void SaveLibrarySettings() => SaveJson(LibraryPath, new LibraryPreferences(Libraries, LibraryScope, LibraryKeyProtected));
+
+    private static void SaveJson<T>(string path, T value)
     {
-        Directory.CreateDirectory(Dir);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this,
-            new JsonSerializerOptions { WriteIndented = true }));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
     // 목록에서 아직 안 본 책은 IsNew=true 로 표시하고, NEW 개수를 돌려준다. (집합에는 아직 넣지 않음)
