@@ -11,18 +11,23 @@ internal record LibraryEdition(string Title, string Author, string Publisher, st
 {
     public string Url => "https://lib.anyang.go.kr/intro/menu/10004/program/30002/searchResultDetail.do?" +
         $"speciesKey={Uri.EscapeDataString(Key)}&isbn={Uri.EscapeDataString(Isbn)}&pubFormCode={Uri.EscapeDataString(Form)}";
+    public int? YearNumber { get; } = Regex.Match(Year, "[0-9]{4}") is { Success: true } m ? int.Parse(m.Value) : null;
 }
 internal record LibraryCopy(string Branch, string State, string Room, string Shelf, string Due, string Registration)
 {
     public bool Available => State.Split('·')[0].Trim().Replace(" ", "") == "대출가능";
 }
-internal record LibraryRow(LibraryEdition Edition, LibraryCopy Copy);
+/// <param name="Index">검색 결과에서 책의 순서</param>
+/// <param name="Part">같은 책 안에서 소장본의 순서</param>
+internal record LibraryRow(int Index, int Part, LibraryEdition Edition, LibraryCopy Copy);
 internal record LibraryPage(List<LibraryEdition> Books, int? Total, int Last);
 
 internal sealed class AnyangLibraryClient
 {
     private const string Host = "https://lib.anyang.go.kr";
-    private const int PageSize = 10;
+    internal const int PageSize = 10;
+    /// <summary>전체 조회용. 사이트가 한 번에 500건을 정상 응답하는 것을 확인했다(2026-12-22).</summary>
+    internal const int BulkPageSize = 500;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly HttpClient _http;
     public AnyangLibraryClient(HttpClient? http = null) => _http = http ?? Http;
@@ -67,12 +72,12 @@ internal sealed class AnyangLibraryClient
         return sum % 10 == 0 ? digits : "";
     }
 
-    internal async Task<LibraryPage> SearchAsync(LibraryQuery query, int page, CancellationToken ct)
+    internal async Task<LibraryPage> SearchAsync(LibraryQuery query, int page, CancellationToken ct, int pageSize = PageSize)
     {
         var fields = new Dictionary<string, string>
         {
             ["currentPageNo"] = page.ToString(),
-            ["searchDisplay"] = PageSize.ToString(),
+            ["searchDisplay"] = pageSize.ToString(),
             ["searchPubFormCode"] = query.Form,
             ["searchArticle"] = query.Sort,
             ["searchOrder"] = query.Order,
@@ -96,7 +101,7 @@ internal sealed class AnyangLibraryClient
         var root = await FetchAsync(path, fields, ct);
         var counter = root.SelectSingleNode("//*[@id='totalCnt']") ?? throw new InvalidDataException("도서관 검색 응답을 읽지 못했습니다.");
         int? total = int.TryParse(Clean(counter).Replace(",", ""), out int n) ? n : null;
-        int last = total.HasValue ? Math.Max(1, (total.Value + PageSize - 1) / PageSize) : page;
+        int last = total.HasValue ? Math.Max(1, (total.Value + pageSize - 1) / pageSize) : page;
         foreach (var a in root.SelectNodes("//*[contains(concat(' ',normalize-space(@class),' '),' paging ')]//a[@href]") ?? Enumerable.Empty<HtmlNode>())
         {
             var m = Regex.Match(a.GetAttributeValue("href", ""), @"fnList\((\d+)\)");

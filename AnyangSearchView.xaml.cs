@@ -1,22 +1,29 @@
+using System.Collections;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 
 namespace BookWatch;
 
 public partial class AnyangSearchView : UserControl
 {
-    private readonly AnyangLibraryClient _client = new();
+    private static readonly LibraryCopy Unchecked = new("", "확인 전", "", "", "", "");
+    internal AnyangLibraryClient Client { get; set; } = new();
     private readonly Dictionary<string, string> _subjects = new();
     private CancellationTokenSource? _request;
-    private LibraryQuery? _query;
+    private LibraryQuery? _query, _pending;
     private LibraryPage? _result;
     private int _page;
-    private List<LibraryRow> _rows = [];
-    private int _failed;
+    private ListCollectionView? _view;
+    private bool _showingAll;
+    private int _books, _received, _checked, _failed;
+    private string _listError = "";
     private readonly string? _finderPath;
 
     public AnyangSearchView()
@@ -52,8 +59,9 @@ public partial class AnyangSearchView : UserControl
         Cancel();
         _request = null;
         _result = null;
-        _query = null;
-        _rows.Clear();
+        _query = _pending = null;
+        _view = null;
+        Stop.Visibility = Visibility.Collapsed;
         Results.ItemsSource = null;
         Next.IsEnabled = Prev.IsEnabled = false;
         PageLabel.Text = "";
@@ -97,9 +105,8 @@ public partial class AnyangSearchView : UserControl
             term = "";
         }
         else if (term.Length == 0) { Status.Text = "키워드 또는 ISBN을 입력하세요."; return; }
-        string sort = Sort.SelectedIndex switch { 1 or 2 => "PUBYEAR", _ => "SCORE" };
-        var query = new LibraryQuery(term, (string)Branch.SelectedValue, subject, sort,
-            Sort.SelectedIndex == 1 ? "DESC" : "ASC", (string)((ComboBoxItem)Material.SelectedItem).Tag);
+        var query = new LibraryQuery(term, (string)Branch.SelectedValue, subject,
+            Form: (string)((ComboBoxItem)Material.SelectedItem).Tag);
         await LoadAsync(query, 1);
     }
 
@@ -111,73 +118,201 @@ public partial class AnyangSearchView : UserControl
     {
         if (_query != null && _result != null && _page < _result.Last) await LoadAsync(_query, _page + 1);
     }
+    private void StopClick(object sender, RoutedEventArgs e) => Cancel();
+
+    private async void AllChanged(object sender, RoutedEventArgs e)
+    {
+        if ((_pending ?? _query) is { } query) await LoadAsync(query, 1);
+    }
+
+    private async void SortChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if ((_pending ?? _query) is not { } query) return;
+        // 전체를 받았으면 그 자리에서 정렬하고, 페이지 단위면 서버가 전체 기준으로 정렬하도록 다시 조회한다.
+        if (All.IsChecked == true) ApplySort();
+        else await LoadAsync(query, 1);
+    }
+
+    private void GridSorting(object sender, DataGridSortingEventArgs e)
+    {
+        if (e.Column != YearColumn) return;
+        e.Handled = true;
+        Sort.SelectedIndex = Sort.SelectedIndex == 1 ? 2 : 1;
+    }
 
     private async Task LoadAsync(LibraryQuery query, int page)
     {
         Cancel();
         using var request = new CancellationTokenSource();
+        var token = request.Token;
+        bool all = All.IsChecked == true;
+        // 전체 조회는 기본순으로 받아 두고 화면에서 정렬한다. 그래야 다시 조회하지 않고 기본순으로 돌아갈 수 있다.
+        query = query with
+        {
+            Sort = all || Sort.SelectedIndex == 0 ? "SCORE" : "PUBYEAR",
+            Order = !all && Sort.SelectedIndex == 1 ? "DESC" : "ASC"
+        };
         _request = request;
+        _pending = query;
         Next.IsEnabled = Prev.IsEnabled = false;
-        Status.Text = $"{page}쪽 조회 중…";
+        Prev.Visibility = Next.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
+        Stop.Visibility = Visibility.Visible;
+        Status.Text = all ? "전체 목록 조회 중…" : $"{page}쪽 조회 중…";
+        bool shown = false;
         try
         {
-            var result = await _client.SearchAsync(query, page, request.Token);
-            using var slots = new SemaphoreSlim(3);
-            int failed = 0;
-            async Task<List<LibraryRow>> ReadCopies(LibraryEdition edition)
+            int size = all ? AnyangLibraryClient.BulkPageSize : AnyangLibraryClient.PageSize;
+            var result = await Task.Run(() => Client.SearchAsync(query, page, token, size), token);
+            token.ThrowIfCancellationRequested();
+            var rows = new ObservableCollection<LibraryRow>();
+            var keys = new HashSet<string>();
+            void Add(LibraryPage part)
             {
-                await slots.WaitAsync(request.Token);
-                try
-                {
-                    var copies = await _client.CopiesAsync(edition, query.Branch, request.Token);
-                    if (copies.Count == 0) copies.Add(new("", "소장정보 없음", "", "", "", ""));
-                    return copies.Select(c => new LibraryRow(edition, c)).ToList();
-                }
-                catch (Exception) when (!request.IsCancellationRequested)
-                {
-                    failed++;
-                    return [new(edition, new("", "소장 조회 실패", "", "", "", ""))];
-                }
-                finally { slots.Release(); }
+                // 같은 책이 목록에 여러 번 나오는 경우가 실제로 있다.
+                foreach (var book in part.Books)
+                    if (keys.Add(book.Key)) rows.Add(new(rows.Count, 0, book, Unchecked));
+                _received += part.Books.Count;
             }
-            var groups = await Task.WhenAll(result.Books.Select(ReadCopies));
-            if (request.IsCancellationRequested) return;
+            _received = _failed = _checked = 0;
+            _listError = "";
+            Add(result);
             _query = query;
             _page = page;
             _result = result;
-            _rows = groups.SelectMany(group => group).ToList();
-            _failed = failed;
-            PageLabel.Text = $"{page:N0} / {result.Last:N0}쪽";
-            ShowRows();
+            _showingAll = all;
+            _books = rows.Count;
+            _view = new ListCollectionView(rows) { Filter = IsVisibleRow };
+            Results.ItemsSource = _view;
+            ApplySort();
+            PageLabel.Text = all ? "" : $"{page:N0} / {result.Last:N0}쪽";
+            shown = true;
+
+            for (int next = 2, last = result.Last; all && next <= last; next++)
+            {
+                Status.Text = $"전체 목록 조회 중 · {rows.Count:N0}권" + (result.Total is int n ? $" / {n:N0}건" : "");
+                try
+                {
+                    int number = next;
+                    var part = await Task.Run(() => Client.SearchAsync(query, number, token, size), token);
+                    token.ThrowIfCancellationRequested();
+                    if (part.Books.Count == 0) break;
+                    last = Math.Max(last, part.Last);
+                    Add(part);
+                    _books = rows.Count;
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    _listError = $" · 목록 일부만 조회됨({ex.Message})";
+                    break;
+                }
+            }
+
+            var pending = new Queue<LibraryRow>(rows);
+            var clock = Stopwatch.StartNew();
+            async Task ReadCopies()
+            {
+                while (pending.TryDequeue(out var row))
+                {
+                    List<LibraryCopy> copies;
+                    try
+                    {
+                        copies = await Task.Run(() => Client.CopiesAsync(row.Edition, query.Branch, token), token);
+                        if (copies.Count == 0) copies.Add(new("", "소장정보 없음", "", "", "", ""));
+                    }
+                    catch (Exception) when (!token.IsCancellationRequested)
+                    {
+                        _failed++;
+                        copies = [new("", "소장 조회 실패", "", "", "", "")];
+                    }
+                    token.ThrowIfCancellationRequested();
+                    ShowCopies(rows, row, copies);
+                    _checked++;
+                    var left = clock.Elapsed / _checked * (_books - _checked);
+                    Status.Text = $"대출 상태 조회 중 · {_checked:N0} / {_books:N0}권 · 표시 {_view.Count:N0}행" +
+                        (left.TotalSeconds < 5 ? "" : left.TotalMinutes < 1 ? $" · 약 {left.TotalSeconds:N0}초 남음" : $" · 약 {Math.Ceiling(left.TotalMinutes):N0}분 남음");
+                }
+            }
+            await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => ReadCopies()));
+            ShowSummary();
         }
-        catch (Exception) when (request.IsCancellationRequested) { }
-        catch (Exception ex)
+        catch (Exception) when (token.IsCancellationRequested)
         {
-            string previous = _result == null ? "" : $" · 기존 {_page}쪽 결과 표시 중";
-            Status.Text = $"조회 실패 · {ex.Message}{previous}";
+            if (_request != request) return;
+            if (shown) ShowSummary();
+            else Status.Text = "중지됨" + Previous();
         }
+        catch (Exception ex) { Status.Text = $"조회 실패 · {ex.Message}{Previous()}"; }
         finally
         {
             if (_request == request)
             {
                 _request = null;
-                Prev.IsEnabled = _page > 1;
-                Next.IsEnabled = _result != null && _page < _result.Last;
+                _pending = null;
+                Stop.Visibility = Visibility.Collapsed;
+                Prev.IsEnabled = !_showingAll && _page > 1;
+                Next.IsEnabled = !_showingAll && _result != null && _page < _result.Last;
             }
         }
     }
+
+    private string Previous() => _result == null ? "" : _showingAll ? " · 기존 전체 결과 표시 중" : $" · 기존 {_page}쪽 결과 표시 중";
+
+    private void ShowCopies(ObservableCollection<LibraryRow> rows, LibraryRow row, List<LibraryCopy> copies)
+    {
+        bool selected = ReferenceEquals(Results.SelectedItem, row);
+        int at = rows.IndexOf(row);
+        rows[at] = row with { Copy = copies[0] };
+        if (selected) Results.SelectedItem = rows[at];
+        for (int i = 1; i < copies.Count; i++) rows.Insert(at + i, row with { Part = i, Copy = copies[i] });
+    }
+
+    private bool IsVisibleRow(object item) => Available.IsChecked != true || ((LibraryRow)item).Copy.Available;
+
+    private void ApplySort()
+    {
+        if (_view == null) return;
+        _view.CustomSort = new RowOrder(Sort.SelectedIndex);
+        foreach (var column in Results.Columns) column.SortDirection = null;
+        YearColumn.SortDirection = Sort.SelectedIndex switch
+        {
+            1 => ListSortDirection.Descending, 2 => ListSortDirection.Ascending, _ => null
+        };
+    }
+
+    /// <summary>발행년 순. 발행년이 없는 책은 방향과 관계없이 맨 뒤, 같은 해는 검색 결과 순서를 유지한다.</summary>
+    private sealed class RowOrder(int mode) : IComparer
+    {
+        public int Compare(object? x, object? y)
+        {
+            var (a, b) = ((LibraryRow)x!, (LibraryRow)y!);
+            if (mode != 0 && a.Edition.YearNumber != b.Edition.YearNumber)
+            {
+                if (a.Edition.YearNumber is not int left) return 1;
+                if (b.Edition.YearNumber is not int right) return -1;
+                return mode == 1 ? right.CompareTo(left) : left.CompareTo(right);
+            }
+            return a.Index != b.Index ? a.Index.CompareTo(b.Index) : a.Part.CompareTo(b.Part);
+        }
+    }
+
     private void FilterChanged(object sender, RoutedEventArgs e)
     {
-        if (_result != null && _request == null) ShowRows();
+        if (_view == null) return;
+        _view.Refresh();
+        if (_request == null) ShowSummary();
     }
-    private void ShowRows()
+
+    private void ShowSummary()
     {
-        var visible = _rows.Where(r => Available.IsChecked != true || r.Copy.Available).ToList();
-        Results.ItemsSource = visible;
+        if (_books == 0) { Status.Text = "검색 결과가 없습니다."; return; }
+        int visibleBooks = _view!.Cast<LibraryRow>().Select(r => r.Index).Distinct().Count();
         string total = _result!.Total is int n ? $"전체 {n:N0}건 · " : "";
-        Status.Text = _result.Books.Count == 0 ? "검색 결과가 없습니다." :
-            $"{total}이 페이지 도서 {_result.Books.Count}건 · 표시 {visible.Count}행" +
-            (_failed == 0 ? "" : $" · 소장 조회 실패 {_failed}건");
+        string scope = !_showingAll ? $"이 페이지 도서 {_books}건" :
+            $"도서 {_books:N0}권" + (_received > _books ? $"(중복 {_received - _books:N0}건 제외)" : "");
+        Status.Text = $"{total}{scope} · 표시 {visibleBooks:N0}권 {_view!.Count:N0}행" +
+            (_checked < _books ? $" · 중지됨, 대출 상태 미확인 {_books - _checked:N0}권" : "") +
+            (_showingAll && _listError == "" && _result.Total > _received ? $" · 목록 {_result.Total - _received:N0}건 미수신" : "") +
+            _listError + (_failed == 0 ? "" : $" · 소장 조회 실패 {_failed:N0}건");
     }
     private void OpenClick(object sender, RoutedEventArgs e)
     {

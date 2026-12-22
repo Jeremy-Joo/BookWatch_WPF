@@ -25,6 +25,8 @@ internal static partial class Program
                     Console.WriteLine($"PASS · 정보나루 참여 도서관 목록 실시간 갱신 {libraries.Count:N0}곳");
                     return;
                 }
+                if (args.Contains("--anyang-all")) { await CheckAnyangAll(); return; }
+                if (args.Contains("--live-anyang-all")) { await CheckLiveAnyangAll(); return; }
                 if (args.Contains("--groups")) { await CheckGroups(); return; }
                 if (args.Contains("--nationwide")) { await CheckNationwide(); return; }
                 window = new MainWindow(AppState.Load(System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid()+".json")), new NationwideLibrary());
