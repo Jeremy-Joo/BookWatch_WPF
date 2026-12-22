@@ -37,8 +37,13 @@ internal static partial class Program
                 lock (Searches) Searches.Add(query);
                 int page = Number("currentPageNo"), size = Number("searchDisplay");
                 if (page == FailPage) throw new HttpRequestException("simulated failure");
-                var ids = Enumerable.Range(1, Books).Append(1).Skip((page - 1) * size).Take(size);
-                html = $"<span id='totalCnt'>{Books + 1:N0}</span>" + string.Concat(ids.Select(id =>
+                bool subject = request.RequestUri.AbsolutePath.EndsWith("/aggsBookList.do");
+                string group = subject ? "Aggs" : "Adv";
+                var years = Regex.Match(query, $@"search{group}FromPubYear=(\d+)&search{group}ToPubYear=(\d+)");
+                var found = Enumerable.Range(1, Books).Append(1).Where(id => !years.Success ||
+                    int.TryParse(Year(id), out int y) && y >= int.Parse(years.Groups[1].Value) && y <= int.Parse(years.Groups[2].Value)).ToList();
+                var ids = found.Skip((page - 1) * size).Take(size);
+                html = (subject ? $"<script>$('#totalCnt').text('{found.Count:N0}');</script>" : $"<span id='totalCnt'>{found.Count:N0}</span>") + string.Concat(ids.Select(id =>
                     $"<div class='bookData'><a class='book_name kor on' onclick=\"fnDetail('{id}', '', 'MO');\">책 {id}</a>" +
                     $"<ul><li><span>저자</span> : 저자</li><li><span>발행년도</span> : {Year(id)}</li></ul></div>"));
             }
@@ -130,10 +135,48 @@ internal static partial class Program
             Check(RowsOf(view).Select(r => r.Index).Distinct().Count() == 500 && status.Text.Contains("목록 일부만 조회됨"), "partial list is explicit: " + status.Text);
             fixture.FailPage = 0;
 
+            // 발행년 범위
+            void Years(string from, string to) { Find<TextBox>("FromYear").Text = from; Find<TextBox>("ToYear").Text = to; }
+            int InRange(int from, int to) => Enumerable.Range(1, AnyangFixture.Books).Count(id => int.TryParse(AnyangFixture.Year(id), out int y) && y >= from && y <= to);
+            foreach (bool subject in new[] { false, true })
+            {
+                Find<ComboBox>("Mode").SelectedIndex = subject ? 1 : 0;
+                foreach (var (from, to, label) in new[] { ("2010", "2012", "2010년~2012년"), ("2015", "", "2015년~"), ("", "2005", "~2005년"), ("2020", "2020", "2020년") })
+                {
+                    Years(from, to);
+                    Click("SearchButton");
+                    await Idle();
+                    int low = from == "" ? 1000 : int.Parse(from), high = to == "" ? 9999 : int.Parse(to);
+                    rows = RowsOf(view);
+                    Check(rows.All(r => r.Edition.YearNumber >= low && r.Edition.YearNumber <= high) &&
+                        rows.Select(r => r.Index).Distinct().Count() == InRange(low, high) && status.Text.StartsWith($"발행년 {label} · "), $"{label}: {status.Text}");
+                    CheckYears(rows, true);
+                }
+                available.IsChecked = true;
+                Check(RowsOf(view).All(r => r.Copy.Available && r.Edition.YearNumber == 2020), "available only within the range");
+                available.IsChecked = false;
+            }
+            Find<ComboBox>("Mode").SelectedIndex = 0;
+            int sent = fixture.Searches.Count;
+            foreach (var (from, to) in new[] { ("20", ""), ("abcd", ""), ("2022", "2020") })
+            {
+                Years(from, to);
+                Click("SearchButton");
+                Check(fixture.Searches.Count == sent && stop.Visibility != Visibility.Visible && status.Text.Contains("발행년"), "invalid range is rejected: " + status.Text);
+            }
+            Years("2010", "2012");
             all.IsChecked = false;
             await Idle();
+            Click("SearchButton");
+            await Idle();
+            Click("Next");
+            await Idle();
+            Check(RowsOf(view).All(r => r.Edition.YearNumber is >= 2010 and <= 2012) && Find<TextBlock>("PageLabel").Text.StartsWith("2 /"), "range is kept across pages");
+            Years("", "");
+            Click("SearchButton");
+            await Idle();
             Check(RowsOf(view).Select(r => r.Index).Distinct().Count() == 10 && Find<Button>("Next").IsVisible && Find<Button>("Next").IsEnabled, "back to pages");
-            Console.WriteLine("PASS · 안양 전체 조회: 500건 단위 수집, 중복 제외, 발행년 정렬, 대출 가능 필터, 중지, 일부 실패, 페이지 복귀");
+            Console.WriteLine("PASS · 안양 전체 조회: 500건 단위 수집, 중복 제외, 발행년 정렬, 대출 가능 필터, 발행년 범위, 중지, 일부 실패, 페이지 복귀");
         }
         finally { window.Close(); }
     }
@@ -164,6 +207,16 @@ internal static partial class Program
                 Check(rows.Select(r => r.Index).Distinct().Count() > 100 && !status.Text.Contains("미수신"), status.Text);
                 CheckYears(rows, true);
                 Console.WriteLine($"{(subject ? "주제 005 · 벌말" : "파이썬 · 전체 지점")} · {clock.Elapsed.TotalSeconds:N0}초 · {status.Text}");
+                // 서버가 거른 결과를, 전체 결과에서 직접 센 것과 비교한다.
+                int expected = rows.Where(r => r.Edition.YearNumber is >= 2020 and <= 2022).Select(r => r.Edition.Key).Distinct().Count();
+                Find<TextBox>("FromYear").Text = "2020";
+                Find<TextBox>("ToYear").Text = "2022";
+                Find<Button>("SearchButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(() => stop.Visibility != Visibility.Visible, () => status.Text);
+                rows = RowsOf(view);
+                Check(rows.All(r => r.Edition.YearNumber is >= 2020 and <= 2022) && rows.Select(r => r.Index).Distinct().Count() == expected, $"live range {expected}: {status.Text}");
+                Console.WriteLine($"  {status.Text} (직접 센 값 {expected}권)");
+                Find<TextBox>("FromYear").Text = Find<TextBox>("ToYear").Text = "";
                 Find<CheckBox>("Available").IsChecked = true;
                 Check(RowsOf(view) is { Count: > 0 } loanable && loanable.All(r => r.Copy.Available), "available only");
                 CheckYears(RowsOf(view), true);

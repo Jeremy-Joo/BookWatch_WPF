@@ -6,7 +6,12 @@ using HtmlAgilityPack;
 
 namespace BookWatch;
 
-internal record LibraryQuery(string Text, string Branch = "ALL", string Subject = "", string Sort = "SCORE", string Order = "ASC", string Form = "MO");
+internal record LibraryQuery(string Text, string Branch = "ALL", string Subject = "", string Sort = "SCORE", string Order = "ASC", string Form = "MO",
+    int? FromYear = null, int? ToYear = null)
+{
+    public bool HasYears => FromYear != null || ToYear != null;
+    public string YearLabel => FromYear == ToYear ? $"{FromYear}년" : $"{FromYear}{(FromYear == null ? "" : "년")}~{ToYear}{(ToYear == null ? "" : "년")}";
+}
 internal record LibraryEdition(string Title, string Author, string Publisher, string Year, string Isbn, string Key, string Form)
 {
     public string Url => "https://lib.anyang.go.kr/intro/menu/10004/program/30002/searchResultDetail.do?" +
@@ -86,7 +91,8 @@ internal sealed class AnyangLibraryClient
         string path;
         if (query.Subject.Length != 0)
         {
-            path = "/intro/menu/10005/program/30003/searchKdcResultList.do";
+            // 주제별 결과 페이지는 발행년 조건을 무시한다. 사이트의 결과 내 검색이 쓰는 주소로 보내야 걸러진다.
+            path = query.HasYears ? "/search/include/aggsBookList.do" : "/intro/menu/10005/program/30003/searchKdcResultList.do";
             fields["searchClassNoCode"] = query.Subject;
         }
         else
@@ -98,13 +104,25 @@ internal sealed class AnyangLibraryClient
             if (isbn.Length != 0) fields["searchAdvIsbn"] = isbn;
             else fields["searchAdvSearchKeywordA"] = query.Text;
         }
+        if (query.HasYears)
+        {
+            // 한쪽이 비면 사이트가 오류 페이지를 돌려주므로 항상 양쪽을 채운다.
+            string group = query.Subject.Length != 0 ? "Aggs" : "Adv";
+            fields[$"search{group}FromPubYear"] = (query.FromYear ?? 1000).ToString();
+            fields[$"search{group}ToPubYear"] = (query.ToYear ?? 9999).ToString();
+        }
         var root = await FetchAsync(path, fields, ct);
-        var counter = root.SelectSingleNode("//*[@id='totalCnt']") ?? throw new InvalidDataException("도서관 검색 응답을 읽지 못했습니다.");
-        int? total = int.TryParse(Clean(counter).Replace(",", ""), out int n) ? n : null;
+        // 주제별 검색은 건수를 스크립트로 채운다.
+        var counter = root.SelectSingleNode("//*[@id='totalCnt']");
+        var scripted = Regex.Match(root.InnerHtml, @"\$\('#totalCnt'\)\.text\('([\d,]+)'\)");
+        if (counter == null && !scripted.Success) throw new InvalidDataException("도서관 검색 응답을 읽지 못했습니다.");
+        string count = Clean(counter);
+        if (count.Length == 0) count = scripted.Groups[1].Value;
+        int? total = int.TryParse(count.Replace(",", ""), out int n) ? n : null;
         int last = total.HasValue ? Math.Max(1, (total.Value + pageSize - 1) / pageSize) : page;
         foreach (var a in root.SelectNodes("//*[contains(concat(' ',normalize-space(@class),' '),' paging ')]//a[@href]") ?? Enumerable.Empty<HtmlNode>())
         {
-            var m = Regex.Match(a.GetAttributeValue("href", ""), @"fnList\((\d+)\)");
+            var m = Regex.Match(a.GetAttributeValue("href", ""), @"fn(?:Aggs)?List\((\d+)\)");
             if (m.Success) last = Math.Max(last, int.Parse(m.Groups[1].Value));
         }
         List<LibraryEdition> books = [];

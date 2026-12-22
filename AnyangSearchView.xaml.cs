@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -105,9 +106,21 @@ public partial class AnyangSearchView : UserControl
             term = "";
         }
         else if (term.Length == 0) { Status.Text = "키워드 또는 ISBN을 입력하세요."; return; }
-        var query = new LibraryQuery(term, (string)Branch.SelectedValue, subject,
-            Form: (string)((ComboBoxItem)Material.SelectedItem).Tag);
+        if (!TryYear(FromYear, out var from) || !TryYear(ToYear, out var to))
+        { Status.Text = "발행년은 2020처럼 네 자리 연도로 입력하세요."; return; }
+        if (from > to) { Status.Text = "발행년 시작이 끝보다 늦습니다."; return; }
+        string form = (string)((ComboBoxItem)Material.SelectedItem).Tag;
+        if (form == "SE" && (from ?? to) != null)
+        { Status.Text = "연속간행물은 발행년 정보가 없어 기간으로 조회할 수 없습니다. 발행년을 비우세요."; return; }
+        var query = new LibraryQuery(term, (string)Branch.SelectedValue, subject, Form: form, FromYear: from, ToYear: to);
         await LoadAsync(query, 1);
+    }
+
+    private static bool TryYear(TextBox box, out int? year)
+    {
+        string text = box.Text.Trim();
+        year = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value is >= 1000 and <= 9999 ? value : null;
+        return text.Length == 0 || year != null;
     }
 
     private async void PreviousClick(object sender, RoutedEventArgs e)
@@ -304,12 +317,13 @@ public partial class AnyangSearchView : UserControl
 
     private void ShowSummary()
     {
-        if (_books == 0) { Status.Text = "검색 결과가 없습니다."; return; }
+        string years = _query!.HasYears ? $"발행년 {_query.YearLabel} · " : "";
+        if (_books == 0) { Status.Text = years + "검색 결과가 없습니다."; return; }
         int visibleBooks = _view!.Cast<LibraryRow>().Select(r => r.Index).Distinct().Count();
         string total = _result!.Total is int n ? $"전체 {n:N0}건 · " : "";
         string scope = !_showingAll ? $"이 페이지 도서 {_books}건" :
             $"도서 {_books:N0}권" + (_received > _books ? $"(중복 {_received - _books:N0}건 제외)" : "");
-        Status.Text = $"{total}{scope} · 표시 {visibleBooks:N0}권 {_view!.Count:N0}행" +
+        Status.Text = $"{years}{total}{scope} · 표시 {visibleBooks:N0}권 {_view!.Count:N0}행" +
             (_checked < _books ? $" · 중지됨, 대출 상태 미확인 {_books - _checked:N0}권" : "") +
             (_showingAll && _listError == "" && _result.Total > _received ? $" · 목록 {_result.Total - _received:N0}건 미수신" : "") +
             _listError + (_failed == 0 ? "" : $" · 소장 조회 실패 {_failed:N0}건");

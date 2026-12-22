@@ -17,6 +17,12 @@
                 <ComboBox x:Name="Sort" Width="180" SelectedIndex="0" SelectionChanged="SortChanged" AutomationProperties.Name="정렬">
                     <ComboBoxItem Content="기본순"/><ComboBoxItem Content="발행년 내림차순 (최신)"/><ComboBoxItem Content="발행년 오름차순 (오래된)"/>
                 </ComboBox>
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,0" ToolTip="발행된 해의 범위입니다. 한쪽만 입력해도 되고, 둘 다 비우면 전체 기간을 조회합니다.">
+                    <TextBlock Text="발행년" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="FromYear" Width="48" MaxLength="4" Padding="5,3" KeyDown="TermKeyDown" AutomationProperties.Name="발행년 시작"/>
+                    <TextBlock Text="~" VerticalAlignment="Center" Margin="4,0"/>
+                    <TextBox x:Name="ToYear" Width="48" MaxLength="4" Padding="5,3" KeyDown="TermKeyDown" AutomationProperties.Name="발행년 끝"/>
+                </StackPanel>
                 <Button x:Name="SearchButton" Content="검색" Click="SearchClick"/>
                 <Button x:Name="Advanced" Visibility="Collapsed" Content="정보나루 · 등록일 검색 ↗" Click="AdvancedClick" ToolTip="기존 안양 책찾기 프로그램을 엽니다."/>
             </WrapPanel>

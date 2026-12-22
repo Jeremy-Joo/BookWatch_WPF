@@ -34,3 +34,4 @@ Windows 전용(WPF). 알라딘 API를 쓰려면 앱 내 설정에서 **TTB 키**
 - Yes24 신간은 `yesNewList`의 `data-goods-no` 행과 페이지 이동 정보를 사용한다. 펀딩 도서는 링크에 상품 ID가 없을 수 있다. 테스트: `dotnet run --project tests/BookWatch.Regression/BookWatch.Regression.csproj`.
 - 알라딘 API는 2026-10-30 종료 예정(공식 공지: https://blog.aladin.co.kr/openapi/5353304). 새 키 발급을 안내하지 말 것.
 - 안양도서관 `모든 책 한 번에 보기`는 목록을 500건씩 받고 정렬·필터는 화면에서 한다. 대출 상태는 목록에 없어 책마다 요청하므로(동시 3개) 동시 수를 함부로 늘리지 말 것. 서버 목록에 같은 책이 중복으로 나와 `speciesKey`로 제거한다.
+- 안양도서관 발행년 범위: 키워드 검색은 `searchAdvFromPubYear`/`ToPubYear`, 주제별은 `/search/include/aggsBookList.do` + `searchAggsFromPubYear`/`ToPubYear`여야 걸러진다. 시작을 비우면 오류 페이지가 오므로 1000·9999로 채운다.
