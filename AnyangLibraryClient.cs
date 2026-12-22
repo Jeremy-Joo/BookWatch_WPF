@@ -7,8 +7,12 @@ using HtmlAgilityPack;
 namespace BookWatch;
 
 internal record LibraryQuery(string Text, string Branch = "ALL", string Subject = "", string Sort = "SCORE", string Order = "ASC", string Form = "MO",
-    int? FromYear = null, int? ToYear = null)
+    int? FromYear = null, int? ToYear = null, int? FromMonth = null, int? ToMonth = null)
 {
+    /// <summary>등록월(yyyyMM) 범위. 사이트가 지원하지 않아 받은 목록에서 거른다.</summary>
+    public bool HasMonths => FromMonth != null || ToMonth != null;
+    public string MonthLabel => FromMonth == ToMonth ? Month(FromMonth) : $"{Month(FromMonth)}~{Month(ToMonth)}";
+    private static string Month(int? month) => month is int m ? $"{m / 100}-{m % 100:00}" : "";
     public bool HasYears => FromYear != null || ToYear != null;
     public string YearLabel => FromYear == ToYear ? $"{FromYear}년" : $"{FromYear}{(FromYear == null ? "" : "년")}~{ToYear}{(ToYear == null ? "" : "년")}";
 }
@@ -18,13 +22,17 @@ internal record LibraryEdition(string Title, string Author, string Publisher, st
         $"speciesKey={Uri.EscapeDataString(Key)}&isbn={Uri.EscapeDataString(Isbn)}&pubFormCode={Uri.EscapeDataString(Form)}";
     public int? YearNumber { get; } = Regex.Match(Year, "[0-9]{4}") is { Success: true } m ? int.Parse(m.Value) : null;
 }
-internal record LibraryCopy(string Branch, string State, string Room, string Shelf, string Due, string Registration)
+internal record LibraryCopy(string Branch, string State, string Room, string Shelf, string Due, string Registration, string Code = "")
 {
     public bool Available => State.Split('·')[0].Trim().Replace(" ", "") == "대출가능";
 }
 /// <param name="Index">검색 결과에서 책의 순서</param>
 /// <param name="Part">같은 책 안에서 소장본의 순서</param>
-internal record LibraryRow(int Index, int Part, LibraryEdition Edition, LibraryCopy Copy);
+internal record LibraryRow(int Index, int Part, LibraryEdition Edition, LibraryCopy Copy, AnyangRegistrations Registrations)
+{
+    public List<int> RegisteredDates => Registrations.Find(Copy.Code, Edition.Isbn);
+    public string Registered => string.Join(", ", RegisteredDates.Select(AnyangRegistrations.Label));
+}
 internal record LibraryPage(List<LibraryEdition> Books, int? Total, int Last);
 
 internal sealed class AnyangLibraryClient
@@ -168,7 +176,8 @@ internal sealed class AnyangLibraryClient
             if (status.Length == 0) status = "상태 미제공";
             else if (book.Form == "SE") status = "구독 · " + status;
             copies.Add(new(values["도서관"], status, values["자료실"], values["청구기호"],
-                values.GetValueOrDefault("반납예정일", ""), values.GetValueOrDefault("등록번호", "")));
+                values.GetValueOrDefault("반납예정일", ""), values.GetValueOrDefault("등록번호", ""),
+                row.GetClasses().FirstOrDefault(Branches.ContainsKey) ?? ""));
         }
         return copies;
     }

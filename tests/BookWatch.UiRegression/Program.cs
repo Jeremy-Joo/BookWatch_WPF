@@ -27,6 +27,8 @@ internal static partial class Program
                 }
                 if (args.Contains("--anyang-all")) { await CheckAnyangAll(); return; }
                 if (args.Contains("--live-anyang-all")) { await CheckLiveAnyangAll(); return; }
+                if (args.Contains("--anyang-registered")) { await CheckAnyangRegistered(); return; }
+                if (args.Contains("--live-anyang-registered")) { await CheckLiveAnyangRegistered(); return; }
                 if (args.Contains("--groups")) { await CheckGroups(); return; }
                 if (args.Contains("--nationwide")) { await CheckNationwide(); return; }
                 window = new MainWindow(AppState.Load(System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid()+".json")), new NationwideLibrary());

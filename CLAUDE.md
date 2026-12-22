@@ -18,6 +18,7 @@ Windows 전용(WPF). 알라딘 API를 쓰려면 앱 내 설정에서 **TTB 키**
 | `IBookSource.cs` | 도서 소스 공통 인터페이스 |
 | `AladinClient.cs` | 알라딘 OpenAPI (ItemSearch / ItemLookUp) |
 | `Yes24Client.cs` | Yes24 HTML 스크래핑 |
+| `AnyangRegistrations.cs` | 안양 지점별 등록일(정보나루 월간 장서 CSV → `%LocalAppData%\BookWatch\registrations`) |
 | `Models.cs` | 도서 모델 |
 | `AppState.cs` | 설정·상태 영속화 |
 | `MainWindow.xaml(.cs)` | 검색/신간/관심 키워드 탭 UI |
@@ -35,3 +36,4 @@ Windows 전용(WPF). 알라딘 API를 쓰려면 앱 내 설정에서 **TTB 키**
 - 알라딘 API는 2026-10-30 종료 예정(공식 공지: https://blog.aladin.co.kr/openapi/5353304). 새 키 발급을 안내하지 말 것.
 - 안양도서관 `모든 책 한 번에 보기`는 목록을 500건씩 받고 정렬·필터는 화면에서 한다. 대출 상태는 목록에 없어 책마다 요청하므로(동시 3개) 동시 수를 함부로 늘리지 말 것. 서버 목록에 같은 책이 중복으로 나와 `speciesKey`로 제거한다.
 - 안양도서관 발행년 범위: 키워드 검색은 `searchAdvFromPubYear`/`ToPubYear`, 주제별은 `/search/include/aggsBookList.do` + `searchAggsFromPubYear`/`ToPubYear`여야 걸러진다. 시작을 비우면 오류 페이지가 오므로 1000·9999로 채운다.
+- 안양 등록일은 도서관 사이트에서 못 얻는다: `WDATE` 정렬은 서버 오류, MARC 005는 2020-06-24 일괄값, 008은 목록 작성일이라 등록일이 아니다. 정보나루 다운로드는 `_csrf`를 한 번만 받아 11곳이 같이 써야 한다(동시에 따로 받으면 세션이 어긋나 실패).

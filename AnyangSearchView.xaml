@@ -16,6 +16,7 @@
                 <ComboBox x:Name="Branch" Width="150" Margin="6,0" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="도서관 지점"/>
                 <ComboBox x:Name="Sort" Width="180" SelectedIndex="0" SelectionChanged="SortChanged" AutomationProperties.Name="정렬">
                     <ComboBoxItem Content="기본순"/><ComboBoxItem Content="발행년 내림차순 (최신)"/><ComboBoxItem Content="발행년 오름차순 (오래된)"/>
+                    <ComboBoxItem Content="등록일 내림차순 (최신)"/><ComboBoxItem Content="등록일 오름차순 (오래된)"/>
                 </ComboBox>
                 <StackPanel Orientation="Horizontal" Margin="8,0,0,0" ToolTip="발행된 해의 범위입니다. 한쪽만 입력해도 되고, 둘 다 비우면 전체 기간을 조회합니다.">
                     <TextBlock Text="발행년" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -25,6 +26,17 @@
                 </StackPanel>
                 <Button x:Name="SearchButton" Content="검색" Click="SearchClick"/>
                 <Button x:Name="Advanced" Visibility="Collapsed" Content="정보나루 · 등록일 검색 ↗" Click="AdvancedClick" ToolTip="기존 안양 책찾기 프로그램을 엽니다."/>
+            </WrapPanel>
+            <WrapPanel Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal" ToolTip="도서관에 등록된 달의 범위입니다. 2026-10처럼 입력하며, 한쪽만 입력해도 됩니다.">
+                    <TextBlock Text="도서관 등록월" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="FromMonth" Width="66" MaxLength="7" Padding="5,3" KeyDown="TermKeyDown" AutomationProperties.Name="등록월 시작"/>
+                    <TextBlock Text="~" VerticalAlignment="Center" Margin="4,0"/>
+                    <TextBox x:Name="ToMonth" Width="66" MaxLength="7" Padding="5,3" KeyDown="TermKeyDown" AutomationProperties.Name="등록월 끝"/>
+                </StackPanel>
+                <Button x:Name="RegistrationButton" Content="등록일 자료 받기" Click="RegistrationClick"
+                        ToolTip="정보나루가 매달 공개하는 안양 11개관 장서 목록에서 등록일을 가져옵니다. 처음 받을 때와 새 달 자료가 나왔을 때 약 220MB를 내려받습니다."/>
+                <TextBlock x:Name="RegistrationStatus" VerticalAlignment="Center" Margin="8,0" TextWrapping="Wrap"/>
             </WrapPanel>
             <WrapPanel Margin="0,0,0,8">
                 <CheckBox x:Name="All" Content="모든 책 한 번에 보기" VerticalAlignment="Center" Margin="0,0,14,0" Checked="AllChanged" Unchecked="AllChanged"
@@ -50,6 +62,7 @@
                 <DataGridTextColumn Header="도서관" Binding="{Binding Copy.Branch}" Width="115"/>
                 <DataGridTextColumn Header="대출 상태" Binding="{Binding Copy.State}" Width="150"/>
                 <DataGridTextColumn x:Name="YearColumn" Header="발행년" Binding="{Binding Edition.Year}" Width="65" MinWidth="60"/>
+                <DataGridTextColumn x:Name="RegisteredColumn" Header="등록일" Binding="{Binding Registered, Mode=OneWay}" Width="100" MinWidth="85"/>
                 <DataGridTextColumn Header="반납예정일" Binding="{Binding Copy.Due}" Width="90" MinWidth="80"/>
                 <DataGridTextColumn Header="자료실" Binding="{Binding Copy.Room}" Width="125"/>
                 <DataGridTextColumn Header="청구기호" Binding="{Binding Copy.Shelf}" Width="130"/>
